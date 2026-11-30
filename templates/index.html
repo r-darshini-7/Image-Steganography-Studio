@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Image Steganography Studio</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Image Steganography Studio</h1>
+    </header>
+
+    <div class="tabs">
+      <button class="tab-btn active" onclick="switchTab('encode')">Encrypt &amp; Encode </button>
+      <button class="tab-btn" onclick="switchTab('decode')">Decrypt &amp; Decode </button>
+    </div>
+
+    <!-- ENCODE PANEL -->
+    <section id="encode-panel" class="panel active">
+      <form id="encode-form">
+        <label for="encode-image">1. Select Cover Image (PNG / JPG)</label>
+        <input type="file" id="encode-image" name="image" accept="image/*" required onchange="previewFile(this, 'encode-preview')" />
+        <img id="encode-preview" class="preview hidden" alt="Cover preview" />
+
+        <label for="secret-message">2. Secret Message</label>
+        <textarea id="secret-message" name="message" rows="4" placeholder="Enter confidential text to hide inside the image..." required></textarea>
+
+        <label for="encode-password">3. Encryption Password (Optional for AES-256-GCM)</label>
+        <input type="password" id="encode-password" name="password" placeholder="Enter strong password" />
+
+        <button type="submit" class="primary-btn">Encode &amp; Download OUTPUT.png</button>
+      </form>
+      <div id="encode-status" class="status"></div>
+    </section>
+
+    <!-- DECODE PANEL -->
+    <section id="decode-panel" class="panel">
+      <form id="decode-form">
+        <label for="decode-image">1. Upload Encoded Stego Image (Lossless PNG)</label>
+        <input type="file" id="decode-image" name="image" accept="image/png" onchange="previewFile(this, 'decode-preview')" />
+        <img id="decode-preview" class="preview hidden" alt="Stego preview" />
+
+        <label for="transfer-code">OR enter 6-digit Transfer Code</label>
+        <input type="text" id="transfer-code" name="code" maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="Example: 123456" />
+
+        <label for="decode-password">2. Decryption Password</label>
+        <input type="password" id="decode-password" name="password" placeholder="Enter password used during encoding" />
+
+        <button type="submit" class="primary-btn">Extract Secret Message</button>
+      </form>
+
+      <div id="decode-status" class="status"></div>
+
+      <div id="decoded-box" class="result-box hidden">
+        <label>Recovered Secret Message:</label>
+        <textarea id="decoded-output" rows="4" readonly></textarea>
+        <button type="button" class="secondary-btn" onclick="copyResult()">Copy Message</button>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function switchTab(tab) {
+      document.querySelectorAll(".tab-btn").forEach((b, i) => {
+        b.classList.toggle("active", (tab === "encode" && i === 0) || (tab === "decode" && i === 1));
+      });
+      document.getElementById("encode-panel").classList.toggle("active", tab === "encode");
+      document.getElementById("decode-panel").classList.toggle("active", tab === "decode");
+    }
+
+    function previewFile(input, previewId) {
+      const img = document.getElementById(previewId);
+      const file = input.files && input.files[0];
+      if (!file) {
+        img.removeAttribute("src");
+        img.classList.add("hidden");
+        return;
+      }
+
+      if (!file.type.startsWith("image/")) {
+        img.removeAttribute("src");
+        img.classList.add("hidden");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.addEventListener("load", () => {
+        img.src = reader.result;
+        img.classList.remove("hidden");
+      });
+      reader.addEventListener("error", () => {
+        img.removeAttribute("src");
+        img.classList.add("hidden");
+      });
+      reader.readAsDataURL(file);
+    }
+
+    document.getElementById("encode-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = document.getElementById("encode-status");
+      status.textContent = "Encrypting and embedding bits...";
+      status.className = "status info";
+
+      const formData = new FormData(e.target);
+      const res = await fetch("/encode", { method: "POST", body: formData });
+
+      if (res.ok) {
+        const blob = await res.blob();
+        const url = window.URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "OUTPUT.png";
+        a.click();
+        window.setTimeout(() => window.URL.revokeObjectURL(url), 1000);
+        const code = res.headers.get("X-Transfer-Code");
+        status.textContent = code
+          ? `Success! OUTPUT.png downloaded. Transfer Code: ${code}`
+          : "Success! OUTPUT.png downloaded.";
+        status.className = "status success";
+      } else {
+        const err = await res.json();
+        status.textContent = "Error: " + err.error;
+        status.className = "status error";
+      }
+    });
+
+    document.getElementById("decode-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const status = document.getElementById("decode-status");
+      const box = document.getElementById("decoded-box");
+      status.textContent = "Extracting and decrypting...";
+      status.className = "status info";
+      box.classList.add("hidden");
+
+      const formData = new FormData(e.target);
+      const res = await fetch("/decode", { method: "POST", body: formData });
+      const data = await res.json();
+
+      if (res.ok) {
+        document.getElementById("decoded-output").value = data.message;
+        box.classList.remove("hidden");
+        status.textContent = "Message successfully decrypted!";
+        status.className = "status success";
+      } else {
+        status.textContent = "Error: " + data.error;
+        status.className = "status error";
+      }
+    });
+
+    function copyResult() {
+      const text = document.getElementById("decoded-output");
+      text.select();
+      navigator.clipboard.writeText(text.value);
+    }
+  </script>
+</body>
+</html>
